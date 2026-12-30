@@ -46,7 +46,7 @@ export class CadAreaWorkspace {
     this.leftContent.className = 'split-left';
     const rightPane = document.createElement('div');
     rightPane.className = 'split-right';
-    this.viewport = new CadViewport(store, onCursor);
+    this.viewport = new CadViewport(store, onCursor, notify);
     rightPane.appendChild(this.viewport.root);
     this.splitPane.appendChild(this.leftContent);
     this.splitPane.appendChild(rightPane);

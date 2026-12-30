@@ -1,9 +1,11 @@
 import type {
+  BasemapId,
   CadSubTab,
   ComputedSurveyResult,
   CorrectionMethod,
   ImportedSurveyPayload,
   LayerVisibility,
+  LocalRasterUnderlay,
   PrintLayout,
   ProfileResult,
   SurveyObservation,
@@ -18,6 +20,7 @@ import { latLonToCrs } from './crs';
 import { isForbiddenKey, sanitizeFiniteNumber, sanitizeStationId } from './sanitize';
 
 const AUTOSAVE_KEY = 'sylvazero_v01_autosave';
+const BASEMAP_STORAGE_KEY = 'sylvazero_v01_basemap';
 const MAX_HISTORY = 100;
 
 export function createKishuSampleProject(): SylvaProject {
@@ -92,6 +95,7 @@ export function createKishuSampleProject(): SylvaProject {
       showEdgeLabels: true,
       showTriangles: false,
       showAreaTable: true,
+      showBasemap: true,
       titleBlock: {
         drawingTitle: '林分実測平面図',
         siteName: '紀州モデル林分',
@@ -226,6 +230,7 @@ export function validateAndSanitizeProject(raw: unknown): SylvaProject {
       showEdgeLabels: plRaw.showEdgeLabels !== false,
       showTriangles: Boolean(plRaw.showTriangles),
       showAreaTable: plRaw.showAreaTable !== false,
+      showBasemap: plRaw.showBasemap !== false,
       titleBlock: {
         drawingTitle: typeof tbRaw.drawingTitle === 'string' ? tbRaw.drawingTitle.slice(0, 80) : base.printLayout.titleBlock.drawingTitle,
         siteName: typeof tbRaw.siteName === 'string' ? tbRaw.siteName.slice(0, 80) : '',
@@ -245,8 +250,25 @@ export interface UIState {
   selectedStationId: string | null;
   selectedObsId: string | null;
   layers: LayerVisibility;
+  basemap: BasemapId;
+  basemapOpacity: number;
+  localRaster: LocalRasterUnderlay | null;
   lastSavedAt: string | null;
   useCrsInCoordTable: boolean;
+}
+
+const VALID_BASEMAPS: Set<BasemapId> = new Set([
+  'none', 'gsi_pale', 'gsi_std', 'gsi_photo', 'gsi_hillshade', 'gsi_slope', 'osm', 'local_raster'
+]);
+
+function loadSavedBasemap(): BasemapId {
+  try {
+    const v = localStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
+    if (v && VALID_BASEMAPS.has(v) && v !== 'local_raster') return v;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'gsi_pale';
 }
 
 type Listener = (reason: 'data' | 'ui' | 'selection') => void;
@@ -276,6 +298,9 @@ export class ProjectStore {
       triangles: false,
       closureVector: true
     },
+    basemap: loadSavedBasemap(),
+    basemapOpacity: 0.78,
+    localRaster: null,
     lastSavedAt: null,
     useCrsInCoordTable: false
   };
@@ -430,6 +455,31 @@ export class ProjectStore {
 
   public toggleLayer(key: keyof LayerVisibility): void {
     this.ui.layers[key] = !this.ui.layers[key];
+    this.syncAndNotify('ui', false);
+  }
+
+  public setBasemap(id: BasemapId): void {
+    this.ui.basemap = id;
+    if (id !== 'local_raster') {
+      try {
+        localStorage.setItem(BASEMAP_STORAGE_KEY, id);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    this.syncAndNotify('ui', false);
+  }
+
+  public setBasemapOpacity(opacity: number): void {
+    this.ui.basemapOpacity = Math.max(0.1, Math.min(1, opacity));
+    this.syncAndNotify('ui', false);
+  }
+
+  public setLocalRaster(raster: LocalRasterUnderlay | null): void {
+    this.ui.localRaster = raster;
+    if (raster) {
+      this.ui.basemap = 'local_raster';
+    }
     this.syncAndNotify('ui', false);
   }
 

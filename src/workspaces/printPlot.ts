@@ -37,7 +37,11 @@ export class PrintPlotWorkspace {
 
   private renderPreview(): void {
     const prj = this.store.getProject();
-    const { svg } = buildPrintLayoutSvg(prj, this.store.computed, this.store.trilateration, getLang());
+    const { svg } = buildPrintLayoutSvg(prj, this.store.computed, this.store.trilateration, getLang(), {
+      basemap: this.store.ui.basemap,
+      basemapOpacity: this.store.ui.basemapOpacity,
+      localRaster: this.store.ui.localRaster
+    });
     this.stageEl.innerHTML = `<div class="print-sheet">${svg}</div>`;
   }
 
@@ -82,7 +86,8 @@ export class PrintPlotWorkspace {
           <label class="check-item"><input type="checkbox" id="f4-labels"${pl.showLabels ? ' checked' : ''} /> ${escapeHtml(t('print.showLabels'))}</label>
           <label class="check-item"><input type="checkbox" id="f4-edges"${pl.showEdgeLabels ? ' checked' : ''} /> ${escapeHtml(t('print.showEdgeLabels'))}</label>
           <label class="check-item"><input type="checkbox" id="f4-tri"${pl.showTriangles ? ' checked' : ''} /> ${escapeHtml(t('print.showTriangles'))}</label>
-          <label class="check-item" style="grid-column:span 2"><input type="checkbox" id="f4-area"${pl.showAreaTable ? ' checked' : ''} /> ${escapeHtml(t('print.showAreaTable'))}</label>
+          <label class="check-item"><input type="checkbox" id="f4-area"${pl.showAreaTable ? ' checked' : ''} /> ${escapeHtml(t('print.showAreaTable'))}</label>
+          <label class="check-item"><input type="checkbox" id="f4-basemap"${pl.showBasemap ? ' checked' : ''} /> ${escapeHtml(t('print.showBasemap'))}</label>
         </div>
       </div>
 
@@ -144,6 +149,7 @@ export class PrintPlotWorkspace {
     bind('#f4-edges', (el) => this.store.updatePrintLayout({ showEdgeLabels: (el as HTMLInputElement).checked }));
     bind('#f4-tri', (el) => this.store.updatePrintLayout({ showTriangles: (el as HTMLInputElement).checked }));
     bind('#f4-area', (el) => this.store.updatePrintLayout({ showAreaTable: (el as HTMLInputElement).checked }));
+    bind('#f4-basemap', (el) => this.store.updatePrintLayout({ showBasemap: (el as HTMLInputElement).checked }));
 
     const bindTb = (sel: string, key: keyof typeof tb) => {
       const el = this.settingsEl.querySelector(sel) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -163,7 +169,11 @@ export class PrintPlotWorkspace {
 
     this.settingsEl.querySelector('#f4-print')?.addEventListener('click', () => window.print());
     this.settingsEl.querySelector('#f4-dl-svg')?.addEventListener('click', () => {
-      const { svg, effectiveScale } = buildPrintLayoutSvg(this.store.getProject(), this.store.computed, this.store.trilateration, getLang());
+      const { svg, effectiveScale } = buildPrintLayoutSvg(this.store.getProject(), this.store.computed, this.store.trilateration, getLang(), {
+        basemap: this.store.ui.basemap,
+        basemapOpacity: this.store.ui.basemapOpacity,
+        localRaster: this.store.ui.localRaster
+      });
       const fname = `${sanitizeFileName(prj.project.name)}_1-${effectiveScale}.svg`;
       triggerDownload(svg, fname, 'image/svg+xml;charset=utf-8');
       this.notify(fname);

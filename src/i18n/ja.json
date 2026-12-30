@@ -147,6 +147,7 @@
     "showEdgeLabels": "辺長ラベル",
     "showTriangles": "三斜網",
     "showAreaTable": "面積集計欄",
+    "showBasemap": "背景地図",
     "titleBlock": "表題欄 (Title Block)",
     "drawingTitle": "図面名称",
     "siteName": "場所 / 団地名",
@@ -154,6 +155,14 @@
     "surveyor": "測量者",
     "surveyDate": "測量年月日",
     "remarks": "備考"
+  },
+  "basemap": {
+    "label": "背景",
+    "opacity": "透過",
+    "loadImage": "画像読込",
+    "imageLoaded": "背景画像を読込: {name}",
+    "worldFileApplied": "ワールドファイル座標適用済",
+    "noWorldFile": "ワールドファイルなし (範囲中央へ自動配置)"
   },
   "messages": {
     "dropOverlay": "ここにドロップして読込 (.szproj.json / .sim / .geojson / .gpx / .kml / .csv)",

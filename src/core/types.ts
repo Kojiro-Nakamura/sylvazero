@@ -7,6 +7,26 @@ export type ScaleOption = 'auto' | 250 | 500 | 1000 | 2000 | 5000;
 export type CoordinateMode = 'local' | 'crs';
 export type Lang = 'ja' | 'en';
 export type ThemeMode = 'light' | 'dark';
+export type BasemapId =
+  | 'none'
+  | 'gsi_pale'
+  | 'gsi_std'
+  | 'gsi_photo'
+  | 'gsi_hillshade'
+  | 'gsi_slope'
+  | 'osm'
+  | 'local_raster';
+
+export interface LocalRasterUnderlay {
+  name: string;
+  dataUrl: string;
+  widthPx: number;
+  heightPx: number;
+  nw: { e: number; n: number }; // Local meters relative to project origin
+  ne: { e: number; n: number };
+  sw: { e: number; n: number };
+  hasWorldFile: boolean;
+}
 
 export interface ProjectMeta {
   name: string;
@@ -99,6 +119,7 @@ export interface PrintLayout {
   showEdgeLabels: boolean;
   showTriangles: boolean;
   showAreaTable: boolean;
+  showBasemap: boolean;
   titleBlock: TitleBlock;
 }
 

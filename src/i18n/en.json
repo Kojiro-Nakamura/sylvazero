@@ -147,6 +147,7 @@
     "showEdgeLabels": "Edge Lengths",
     "showTriangles": "Trilateration Mesh",
     "showAreaTable": "Area Summary",
+    "showBasemap": "Background Map",
     "titleBlock": "Title Block",
     "drawingTitle": "Drawing Title",
     "siteName": "Site / Area",
@@ -154,6 +155,14 @@
     "surveyor": "Surveyor",
     "surveyDate": "Survey Date",
     "remarks": "Remarks"
+  },
+  "basemap": {
+    "label": "Map",
+    "opacity": "Opacity",
+    "loadImage": "Load Image",
+    "imageLoaded": "Loaded raster: {name}",
+    "worldFileApplied": "Georeferenced with world file",
+    "noWorldFile": "No world file (auto-fitted to survey)"
   },
   "messages": {
     "dropOverlay": "Drop file to import (.szproj.json / .sim / .geojson / .gpx / .kml / .csv)",

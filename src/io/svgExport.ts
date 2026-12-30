@@ -1,10 +1,19 @@
 import type {
+  BasemapId,
   ComputedSurveyResult,
+  LocalRasterUnderlay,
   ProfileResult,
   SylvaProject,
   TrilaterationResult
 } from '../core/types';
+import { computeAffineMatrix, computeVisibleTiles, getBasemapProvider } from '../core/basemap';
 import { escapeXml, fmt } from '../core/sanitize';
+
+export interface PrintBasemapOptions {
+  basemap: BasemapId;
+  basemapOpacity: number;
+  localRaster: LocalRasterUnderlay | null;
+}
 
 const PAPER_MM: Record<string, { w: number; h: number }> = {
   A4: { w: 297, h: 210 },
@@ -29,7 +38,8 @@ export function buildPrintLayoutSvg(
   project: SylvaProject,
   computed: ComputedSurveyResult,
   trilateration: TrilaterationResult,
-  lang: 'ja' | 'en' = 'ja'
+  lang: 'ja' | 'en' = 'ja',
+  basemapOpts?: PrintBasemapOptions
 ): { svg: string; effectiveScale: number; widthMm: number; heightMm: number } {
   const layout = project.printLayout;
   const { w: W, h: H } = getPaperSizeMm(layout.paper, layout.orientation);
@@ -72,11 +82,23 @@ export function buildPrintLayoutSvg(
   const toX = (e: number) => plotCx + (e - centerE) * mmPerMeter;
   const toY = (n: number) => plotCy - (n - centerN) * mmPerMeter;
 
+  const activeBasemap = layout.showBasemap && basemapOpts && basemapOpts.basemap !== 'none'
+    ? basemapOpts.basemap
+    : 'none';
+  const bmProvider = getBasemapProvider(activeBasemap);
+  const bmOpacity = basemapOpts ? Math.max(0.1, Math.min(1, basemapOpts.basemapOpacity)) : 0.78;
+  const showBasemapLayer =
+    activeBasemap !== 'none' &&
+    (activeBasemap === 'local_raster' ? Boolean(basemapOpts?.localRaster) : Boolean(bmProvider.urlTemplate));
+
+  const mapTop = innerY + 10;
+  const mapBottom = innerY + innerH - tbH - 2;
+
   const parts: string[] = [];
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}mm" height="${H}mm" font-family="'BIZ UDGothic', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif">`
   );
-  parts.push(`<defs><clipPath id="plotClip"><rect x="${innerX}" y="${innerY}" width="${innerW}" height="${innerH - tbH - 2}"/></clipPath></defs>`);
+  parts.push(`<defs><clipPath id="plotClip"><rect x="${innerX}" y="${mapTop}" width="${innerW}" height="${mapBottom - mapTop}"/></clipPath></defs>`);
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#FFFFFF"/>`);
   // Outer drafting border & double frame
   parts.push(`<rect x="${innerX}" y="${innerY}" width="${innerW}" height="${innerH}" fill="none" stroke="#1F2933" stroke-width="0.6"/>`);
@@ -85,10 +107,41 @@ export function buildPrintLayoutSvg(
   // Sheet header strip
   parts.push(`<text x="${innerX + 5}" y="${innerY + 7.5}" font-size="4.4" font-weight="700" fill="#0F5132">${escapeXml(layout.titleBlock.drawingTitle || project.project.name)}</text>`);
   parts.push(`<text x="${innerX + innerW - 5}" y="${innerY + 7.5}" font-size="3.2" text-anchor="end" fill="#475569">${escapeXml(project.project.crs)}  |  S = 1:${effectiveScale}</text>`);
-  parts.push(`<line x1="${innerX}" y1="${innerY + 10}" x2="${innerX + innerW}" y2="${innerY + 10}" stroke="#CBD5E1" stroke-width="0.25"/>`);
+  parts.push(`<line x1="${innerX}" y1="${mapTop}" x2="${innerX + innerW}" y2="${mapTop}" stroke="#CBD5E1" stroke-width="0.25"/>`);
 
   // Clipped map area
   parts.push(`<g clip-path="url(#plotClip)">`);
+
+  // Background map tiles or offline local raster
+  if (showBasemapLayer && basemapOpts) {
+    parts.push(`<g opacity="${fmt(bmOpacity, 2)}">`);
+    if (activeBasemap === 'local_raster' && basemapOpts.localRaster) {
+      const r = basemapOpts.localRaster;
+      const mat = computeAffineMatrix(
+        toX(r.nw.e), toY(r.nw.n),
+        toX(r.ne.e), toY(r.ne.n),
+        toX(r.sw.e), toY(r.sw.n)
+      );
+      parts.push(`<image href="${escapeXml(r.dataUrl)}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" transform="${mat}"/>`);
+    } else {
+      const visBounds = {
+        minE: centerE - (plotCx - innerX) / mmPerMeter,
+        maxE: centerE + (innerX + innerW - plotCx) / mmPerMeter,
+        minN: centerN - (mapBottom - plotCy) / mmPerMeter,
+        maxN: centerN + (plotCy - mapTop) / mmPerMeter
+      };
+      const tiles = computeVisibleTiles(visBounds, mmPerMeter * 3.7795, project.project, activeBasemap, 36);
+      for (const tile of tiles) {
+        const mat = computeAffineMatrix(
+          toX(tile.nw.e), toY(tile.nw.n),
+          toX(tile.ne.e), toY(tile.ne.n),
+          toX(tile.sw.e), toY(tile.sw.n)
+        );
+        parts.push(`<image href="${escapeXml(tile.url)}" x="-0.004" y="-0.004" width="1.008" height="1.008" preserveAspectRatio="none" transform="${mat}"/>`);
+      }
+    }
+    parts.push(`</g>`);
+  }
 
   // Metric Grid
   if (layout.showGrid) {
@@ -97,17 +150,19 @@ export function buildPrintLayoutSvg(
     const visMaxE = centerE + (plotW / 2) / mmPerMeter + gridWorldStep;
     const visMinN = centerN - (plotH / 2) / mmPerMeter - gridWorldStep;
     const visMaxN = centerN + (plotH / 2) / mmPerMeter + gridWorldStep;
+    const gridStroke = showBasemapLayer ? '#475569' : '#E2E8F0';
+    const gridOp = showBasemapLayer ? ' stroke-opacity="0.32"' : '';
 
     for (let e = Math.floor(visMinE / gridWorldStep) * gridWorldStep; e <= visMaxE; e += gridWorldStep) {
       const px = toX(e);
       if (px >= innerX && px <= innerX + innerW) {
-        parts.push(`<line x1="${fmt(px, 2)}" y1="${innerY + 10}" x2="${fmt(px, 2)}" y2="${innerY + innerH - tbH - 2}" stroke="#E2E8F0" stroke-width="0.18"/>`);
+        parts.push(`<line x1="${fmt(px, 2)}" y1="${mapTop}" x2="${fmt(px, 2)}" y2="${mapBottom}" stroke="${gridStroke}" stroke-width="0.18"${gridOp}/>`);
       }
     }
     for (let n = Math.floor(visMinN / gridWorldStep) * gridWorldStep; n <= visMaxN; n += gridWorldStep) {
       const py = toY(n);
-      if (py >= innerY + 10 && py <= innerY + innerH - tbH - 2) {
-        parts.push(`<line x1="${innerX}" y1="${fmt(py, 2)}" x2="${innerX + innerW}" y2="${fmt(py, 2)}" stroke="#E2E8F0" stroke-width="0.18"/>`);
+      if (py >= mapTop && py <= mapBottom) {
+        parts.push(`<line x1="${innerX}" y1="${fmt(py, 2)}" x2="${innerX + innerW}" y2="${fmt(py, 2)}" stroke="${gridStroke}" stroke-width="0.18"${gridOp}/>`);
       }
     }
   }
@@ -115,7 +170,7 @@ export function buildPrintLayoutSvg(
   // Polygon fill & stroke
   if (computed.boundaryPolygon.length >= 3) {
     const pts = computed.boundaryPolygon.map((s) => `${fmt(toX(s.localE), 2)},${fmt(toY(s.localN), 2)}`).join(' ');
-    parts.push(`<polygon points="${pts}" fill="#03AF7A" fill-opacity="0.11" stroke="#0F5132" stroke-width="0.55" stroke-linejoin="round"/>`);
+    parts.push(`<polygon points="${pts}" fill="#03AF7A" fill-opacity="0.14" stroke="#0F5132" stroke-width="0.6" stroke-linejoin="round"/>`);
   }
 
   // Trilateration overlay
@@ -159,6 +214,14 @@ export function buildPrintLayoutSvg(
     }
   }
   parts.push(`</g>`);
+
+  // Attribution badge inside bottom-right of map frame when basemap is visible
+  if (showBasemapLayer) {
+    const attrText = lang === 'ja' ? bmProvider.attributionJa : bmProvider.attributionEn;
+    if (attrText) {
+      parts.push(`<text x="${innerX + innerW - 3}" y="${mapBottom - 2.2}" font-size="2.0" text-anchor="end" fill="#1E293B" paint-order="stroke" stroke="#FFFFFF" stroke-width="0.9">${escapeXml(attrText)}</text>`);
+    }
+  }
 
   // Dual True / Magnetic North Arrow (top-right inside frame)
   const naX = innerX + innerW - 16;

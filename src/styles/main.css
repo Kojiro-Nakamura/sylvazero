@@ -668,6 +668,74 @@ table.sz-table tfoot td {
   color: var(--text);
 }
 
+.basemap-ctrl {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+  box-shadow: var(--shadow);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+[data-theme='dark'] .basemap-ctrl {
+  background: rgba(17, 26, 44, 0.9);
+}
+
+.basemap-select {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 2px;
+  cursor: pointer;
+  max-width: 155px;
+}
+
+.basemap-select:focus {
+  outline: none;
+}
+
+.basemap-select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.basemap-opacity {
+  width: 58px;
+  height: 14px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.cad-attribution {
+  position: absolute;
+  bottom: 4px;
+  right: 10px;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 3px;
+  padding: 1px 5px;
+  z-index: 3;
+}
+
+[data-theme='dark'] .cad-attribution {
+  background: rgba(11, 18, 32, 0.85);
+}
+
+.cad-attribution a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .cad-inspector {
   position: absolute;
   bottom: 24px;
@@ -691,7 +759,7 @@ table.sz-table tfoot td {
 
 .cad-compass {
   position: absolute;
-  top: 44px;
+  top: 66px;
   right: 10px;
   width: 56px;
   height: 56px;

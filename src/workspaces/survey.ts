@@ -60,7 +60,7 @@ export class SurveyWorkspace {
 
     this.rightPane = document.createElement('div');
     this.rightPane.className = 'split-right';
-    this.viewport = new CadViewport(store, onCursor);
+    this.viewport = new CadViewport(store, onCursor, notify);
     this.rightPane.appendChild(this.viewport.root);
 
     this.root.appendChild(this.leftPane);

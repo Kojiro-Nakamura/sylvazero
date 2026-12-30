@@ -1,11 +1,19 @@
 import type {
+  BasemapId,
   ComputedStation,
   LayerVisibility
 } from './types';
 import type { ProjectStore } from './store';
+import {
+  BASEMAP_PROVIDERS,
+  buildLocalRasterUnderlay,
+  computeAffineMatrix,
+  computeVisibleTiles,
+  getBasemapProvider
+} from './basemap';
 import { crsToLatLon } from './crs';
 import { escapeHtml, fmt } from './sanitize';
-import { t } from '../i18n';
+import { getLang, t } from '../i18n';
 
 export interface CursorInfo {
   localE: number;
@@ -41,12 +49,17 @@ function chooseGridStep(pxPerM: number): number {
 export class CadViewport {
   public readonly root: HTMLElement;
   private readonly svg: SVGSVGElement;
+  private readonly basemapGroup: SVGGElement;
+  private readonly vectorGroup: SVGGElement;
   private readonly layerToolbar: HTMLElement;
   private readonly inspectorPill: HTMLElement;
   private readonly scaleBarEl: HTMLElement;
+  private readonly attributionEl: HTMLElement;
   private readonly compassEl: SVGSVGElement;
+  private readonly rasterInput: HTMLInputElement;
   private readonly store: ProjectStore;
   private readonly onCursor?: (info: CursorInfo) => void;
+  private readonly onNotify?: (msg: string, isError?: boolean) => void;
 
   // Camera state: center in local world meters (E, N), scale in px/m
   private camE = 0;
@@ -60,10 +73,18 @@ export class CadViewport {
   private panStartCamN = 0;
   private resizeObs: ResizeObserver | null = null;
   private hoveredId: string | null = null;
+  private tileNodes = new Map<string, SVGImageElement>();
+  private localRasterNode: SVGImageElement | null = null;
+  private localRasterHref = '';
 
-  constructor(store: ProjectStore, onCursor?: (info: CursorInfo) => void) {
+  constructor(
+    store: ProjectStore,
+    onCursor?: (info: CursorInfo) => void,
+    onNotify?: (msg: string, isError?: boolean) => void
+  ) {
     this.store = store;
     this.onCursor = onCursor;
+    this.onNotify = onNotify;
 
     this.root = document.createElement('div');
     this.root.className = 'cad-viewport';
@@ -73,6 +94,10 @@ export class CadViewport {
     this.root.appendChild(this.layerToolbar);
 
     this.svg = svgEl('svg', { class: 'cad-svg', tabindex: '0' });
+    this.basemapGroup = svgEl('g', { class: 'cad-basemap-layer' });
+    this.vectorGroup = svgEl('g', { class: 'cad-vector-layer' });
+    this.svg.appendChild(this.basemapGroup);
+    this.svg.appendChild(this.vectorGroup);
     this.root.appendChild(this.svg);
 
     this.inspectorPill = document.createElement('div');
@@ -86,9 +111,52 @@ export class CadViewport {
     this.scaleBarEl.className = 'cad-scalebar';
     this.root.appendChild(this.scaleBarEl);
 
+    this.attributionEl = document.createElement('div');
+    this.attributionEl.className = 'cad-attribution hidden';
+    this.root.appendChild(this.attributionEl);
+
+    this.rasterInput = document.createElement('input');
+    this.rasterInput.type = 'file';
+    this.rasterInput.multiple = true;
+    this.rasterInput.accept = 'image/*,.pgw,.jgw,.tfw,.wld,.txt';
+    this.rasterInput.className = 'hidden';
+    this.rasterInput.addEventListener('change', () => this.handleRasterFiles());
+    this.root.appendChild(this.rasterInput);
+
     this.bindEvents();
     this.renderLayerBar();
     this.fit();
+  }
+
+  private async handleRasterFiles(): Promise<void> {
+    const files = Array.from(this.rasterInput.files ?? []);
+    this.rasterInput.value = '';
+    if (files.length === 0) return;
+
+    const imgFile = files.find((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+    const wfFile = files.find((f) => /\.(pgw|jgw|tfw|wld|txt)$/i.test(f.name));
+    if (!imgFile) {
+      this.onNotify?.('PNG/JPG/WebP image file required.', true);
+      return;
+    }
+
+    try {
+      const wfText = wfFile ? await wfFile.text() : null;
+      const stations = this.store.computed.stations;
+      let minE = -20, maxE = 80, minN = -80, maxN = 20;
+      if (stations.length > 0) {
+        minE = Math.min(...stations.map((s) => s.localE));
+        maxE = Math.max(...stations.map((s) => s.localE));
+        minN = Math.min(...stations.map((s) => s.localN));
+        maxN = Math.max(...stations.map((s) => s.localN));
+      }
+      const raster = await buildLocalRasterUnderlay(imgFile, wfText, { minE, maxE, minN, maxN }, this.store.getProject().project);
+      this.store.setLocalRaster(raster);
+      const wfNote = raster.hasWorldFile ? t('basemap.worldFileApplied') : t('basemap.noWorldFile');
+      this.onNotify?.(`${t('basemap.imageLoaded', { name: imgFile.name })} — ${wfNote}`);
+    } catch (err) {
+      this.onNotify?.((err as Error).message, true);
+    }
   }
 
   private bindEvents(): void {
@@ -191,6 +259,8 @@ export class CadViewport {
 
   public renderLayerBar(): void {
     const layers = this.store.ui.layers;
+    const basemapId = this.store.ui.basemap;
+    const lang = getLang();
     const defs: Array<{ key: keyof LayerVisibility; label: string }> = [
       { key: 'grid', label: t('layers.grid') },
       { key: 'traverse', label: t('layers.traverse') },
@@ -212,6 +282,62 @@ export class CadViewport {
       });
       this.layerToolbar.appendChild(btn);
     }
+
+    // Basemap control group
+    const bmWrap = document.createElement('span');
+    bmWrap.className = 'basemap-ctrl';
+    const bmSelect = document.createElement('select');
+    bmSelect.className = 'basemap-select';
+    bmSelect.title = t('basemap.label');
+    bmSelect.setAttribute('aria-label', t('basemap.label'));
+    for (const p of BASEMAP_PROVIDERS) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = lang === 'ja' ? p.labelJa : p.labelEn;
+      if (p.id === basemapId) opt.selected = true;
+      bmSelect.appendChild(opt);
+    }
+    bmSelect.addEventListener('change', () => {
+      const next = bmSelect.value as BasemapId;
+      this.store.setBasemap(next);
+      if (next === 'local_raster' && !this.store.ui.localRaster) {
+        this.rasterInput.click();
+      }
+    });
+    bmWrap.appendChild(bmSelect);
+
+    if (basemapId !== 'none') {
+      const op = document.createElement('input');
+      op.type = 'range';
+      op.className = 'basemap-opacity';
+      op.min = '20';
+      op.max = '100';
+      op.value = String(Math.round(this.store.ui.basemapOpacity * 100));
+      op.title = `${t('basemap.opacity')}: ${op.value}%`;
+      op.setAttribute('aria-label', t('basemap.opacity'));
+      op.addEventListener('input', () => {
+        const val = Number(op.value) / 100;
+        op.title = `${t('basemap.opacity')}: ${op.value}%`;
+        this.basemapGroup.setAttribute('opacity', fmt(val, 2));
+        this.store.ui.basemapOpacity = val;
+      });
+      op.addEventListener('change', () => {
+        this.store.setBasemapOpacity(Number(op.value) / 100);
+      });
+      bmWrap.appendChild(op);
+    }
+
+    if (basemapId === 'local_raster') {
+      const imgBtn = document.createElement('button');
+      imgBtn.type = 'button';
+      imgBtn.className = 'btn btn-sm';
+      imgBtn.style.padding = '1px 5px';
+      imgBtn.style.fontSize = '10.5px';
+      imgBtn.textContent = t('basemap.loadImage');
+      imgBtn.addEventListener('click', () => this.rasterInput.click());
+      bmWrap.appendChild(imgBtn);
+    }
+    this.layerToolbar.appendChild(bmWrap);
 
     const fitBtn = document.createElement('button');
     fitBtn.type = 'button';
@@ -254,15 +380,145 @@ export class CadViewport {
     this.render();
   }
 
+  private renderBasemap(w: number, h: number, toScreenX: (e: number) => number, toScreenY: (n: number) => number): boolean {
+    const basemapId = this.store.ui.basemap;
+    const provider = getBasemapProvider(basemapId);
+    const prj = this.store.getProject().project;
+    const lang = getLang();
+
+    if (basemapId === 'none') {
+      this.basemapGroup.style.display = 'none';
+      this.clearTileNodes();
+      this.clearLocalRasterNode();
+      this.attributionEl.classList.add('hidden');
+      return false;
+    }
+
+    this.basemapGroup.setAttribute('opacity', fmt(this.store.ui.basemapOpacity, 2));
+
+    if (basemapId === 'local_raster') {
+      this.clearTileNodes();
+      const raster = this.store.ui.localRaster;
+      if (!raster) {
+        this.basemapGroup.style.display = 'none';
+        this.clearLocalRasterNode();
+        this.attributionEl.classList.add('hidden');
+        return false;
+      }
+      this.basemapGroup.style.display = '';
+      if (!this.localRasterNode) {
+        this.localRasterNode = svgEl('image', {
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          preserveAspectRatio: 'none'
+        });
+        this.basemapGroup.appendChild(this.localRasterNode);
+      }
+      if (this.localRasterHref !== raster.dataUrl) {
+        this.localRasterNode.setAttribute('href', raster.dataUrl);
+        this.localRasterHref = raster.dataUrl;
+      }
+      const mat = computeAffineMatrix(
+        toScreenX(raster.nw.e), toScreenY(raster.nw.n),
+        toScreenX(raster.ne.e), toScreenY(raster.ne.n),
+        toScreenX(raster.sw.e), toScreenY(raster.sw.n)
+      );
+      this.localRasterNode.setAttribute('transform', mat);
+      this.attributionEl.classList.remove('hidden');
+      this.attributionEl.textContent = `${lang === 'ja' ? provider.attributionJa : provider.attributionEn}: ${raster.name}`;
+      return true;
+    }
+
+    // Online XYZ tiles
+    this.clearLocalRasterNode();
+    if (!provider.urlTemplate) {
+      this.basemapGroup.style.display = 'none';
+      this.clearTileNodes();
+      this.attributionEl.classList.add('hidden');
+      return false;
+    }
+
+    this.basemapGroup.style.display = '';
+    const visBounds = {
+      minE: this.camE - w / (2 * this.zoom),
+      maxE: this.camE + w / (2 * this.zoom),
+      minN: this.camN - h / (2 * this.zoom),
+      maxN: this.camN + h / (2 * this.zoom)
+    };
+    const tiles = computeVisibleTiles(visBounds, this.zoom, prj, basemapId, 48);
+    const activeKeys = new Set<string>();
+
+    for (const tile of tiles) {
+      activeKeys.add(tile.key);
+      let node = this.tileNodes.get(tile.key);
+      if (!node) {
+        node = svgEl('image', {
+          href: tile.url,
+          x: -0.004,
+          y: -0.004,
+          width: 1.008,
+          height: 1.008,
+          preserveAspectRatio: 'none',
+          'data-tile-key': tile.key
+        });
+        this.tileNodes.set(tile.key, node);
+        this.basemapGroup.appendChild(node);
+      }
+      const mat = computeAffineMatrix(
+        toScreenX(tile.nw.e), toScreenY(tile.nw.n),
+        toScreenX(tile.ne.e), toScreenY(tile.ne.n),
+        toScreenX(tile.sw.e), toScreenY(tile.sw.n)
+      );
+      node.setAttribute('transform', mat);
+    }
+
+    for (const [k, node] of this.tileNodes.entries()) {
+      if (!activeKeys.has(k)) {
+        node.remove();
+        this.tileNodes.delete(k);
+      }
+    }
+
+    const attrText = lang === 'ja' ? provider.attributionJa : provider.attributionEn;
+    if (attrText) {
+      this.attributionEl.classList.remove('hidden');
+      if (provider.attributionUrl) {
+        this.attributionEl.innerHTML = `<a href="${escapeHtml(provider.attributionUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(attrText)}</a>`;
+      } else {
+        this.attributionEl.textContent = attrText;
+      }
+    } else {
+      this.attributionEl.classList.add('hidden');
+    }
+    return true;
+  }
+
+  private clearTileNodes(): void {
+    for (const node of this.tileNodes.values()) node.remove();
+    this.tileNodes.clear();
+  }
+
+  private clearLocalRasterNode(): void {
+    if (this.localRasterNode) {
+      this.localRasterNode.remove();
+      this.localRasterNode = null;
+      this.localRasterHref = '';
+    }
+  }
+
   public render(): void {
     const rect = this.root.getBoundingClientRect();
     const w = Math.max(200, rect.width || 640);
     const h = Math.max(160, rect.height || 480);
     this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    this.svg.innerHTML = '';
 
     const toScreenX = (e: number) => w / 2 + (e - this.camE) * this.zoom;
     const toScreenY = (n: number) => h / 2 - (n - this.camN) * this.zoom;
+
+    const hasBasemap = this.renderBasemap(w, h, toScreenX, toScreenY);
+    this.vectorGroup.innerHTML = '';
 
     const layers = this.store.ui.layers;
     const computed = this.store.computed;
@@ -270,9 +526,10 @@ export class CadViewport {
     const selectedId = this.store.ui.selectedStationId;
     const isDark = document.documentElement.dataset.theme === 'dark';
 
-    const gridColor = isDark ? '#1E293B' : '#E2E8F0';
-    const gridMajor = isDark ? '#334155' : '#CBD5E1';
-    const axisLabel = isDark ? '#64748B' : '#64748B';
+    const gridColor = isDark ? '#334155' : (hasBasemap ? '#475569' : '#E2E8F0');
+    const gridMajor = isDark ? '#64748B' : (hasBasemap ? '#1E293B' : '#CBD5E1');
+    const gridOpacity = hasBasemap ? '0.38' : '1';
+    const axisLabel = isDark ? '#CBD5E1' : (hasBasemap ? '#1E293B' : '#64748B');
     const textMain = isDark ? '#F1F5F9' : '#0F172A';
     const textStroke = isDark ? '#0B1220' : '#FFFFFF';
     const primaryLine = isDark ? '#10B981' : '#0F5132';
@@ -294,6 +551,7 @@ export class CadViewport {
           svgEl('line', {
             x1: sx, y1: 0, x2: sx, y2: h,
             stroke: isOrigin ? gridMajor : gridColor,
+            'stroke-opacity': gridOpacity,
             'stroke-width': isOrigin ? 1.4 : 1
           })
         );
@@ -302,7 +560,10 @@ export class CadViewport {
             x: sx + 3, y: h - 6,
             fill: axisLabel,
             'font-size': 10,
-            class: 'mono-svg'
+            class: 'mono-svg',
+            stroke: hasBasemap ? textStroke : 'none',
+            'stroke-width': hasBasemap ? 2.5 : 0,
+            'paint-order': 'stroke'
           });
           lbl.textContent = `${fmt(e, step < 1 ? 1 : 0)}m`;
           g.appendChild(lbl);
@@ -315,6 +576,7 @@ export class CadViewport {
           svgEl('line', {
             x1: 0, y1: sy, x2: w, y2: sy,
             stroke: isOrigin ? gridMajor : gridColor,
+            'stroke-opacity': gridOpacity,
             'stroke-width': isOrigin ? 1.4 : 1
           })
         );
@@ -323,13 +585,16 @@ export class CadViewport {
             x: 6, y: sy - 3,
             fill: axisLabel,
             'font-size': 10,
-            class: 'mono-svg'
+            class: 'mono-svg',
+            stroke: hasBasemap ? textStroke : 'none',
+            'stroke-width': hasBasemap ? 2.5 : 0,
+            'paint-order': 'stroke'
           });
           lbl.textContent = `${fmt(n, step < 1 ? 1 : 0)}m`;
           g.appendChild(lbl);
         }
       }
-      this.svg.appendChild(g);
+      this.vectorGroup.appendChild(g);
     }
 
     // 2. Boundary Polygon fill
@@ -337,7 +602,7 @@ export class CadViewport {
       const pts = computed.boundaryPolygon
         .map((s) => `${toScreenX(s.localE).toFixed(1)},${toScreenY(s.localN).toFixed(1)}`)
         .join(' ');
-      this.svg.appendChild(
+      this.vectorGroup.appendChild(
         svgEl('polygon', {
           points: pts,
           fill: fillCol,
@@ -401,7 +666,7 @@ export class CadViewport {
         tLbl.textContent = `${item.id} (${fmt(item.horizAreaM2, 0)}m²)`;
         tg.appendChild(tLbl);
       }
-      this.svg.appendChild(tg);
+      this.vectorGroup.appendChild(tg);
     }
 
     // 4. Traverse & tie segments
@@ -445,7 +710,7 @@ export class CadViewport {
           lg.appendChild(lbl);
         }
       }
-      this.svg.appendChild(lg);
+      this.vectorGroup.appendChild(lg);
     }
 
     // 5. Closure gap vector (when closed & unadjusted, or visibly offset)
@@ -461,7 +726,7 @@ export class CadViewport {
         const sy = toScreenY(start.localN);
         const ex = toScreenX(computed.closure.rawEndLocalE);
         const ey = toScreenY(computed.closure.rawEndLocalN);
-        this.svg.appendChild(
+        this.vectorGroup.appendChild(
           svgEl('line', {
             x1: ex, y1: ey, x2: sx, y2: sy,
             stroke: '#FF4B00',
@@ -469,7 +734,7 @@ export class CadViewport {
             'stroke-dasharray': '3,2'
           })
         );
-        this.svg.appendChild(
+        this.vectorGroup.appendChild(
           svgEl('circle', {
             cx: ex, cy: ey, r: 4.5,
             fill: '#FF4B00',
@@ -545,7 +810,7 @@ export class CadViewport {
 
       ng.appendChild(nodeGroup);
     }
-    this.svg.appendChild(ng);
+    this.vectorGroup.appendChild(ng);
 
     // Sync inspector with selected station
     if (selectedId && !this.hoveredId) {
