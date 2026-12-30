@@ -1,0 +1,21 @@
+{
+  "name": "sylvazero",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline single-HTML CAD & GIS workstation for forestry and land surveying",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && cp dist/index.html dist/sylvazero.html",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vite-plugin-singlefile": "^2.1.0",
+    "vitest": "^2.1.8"
+  }
+}
