@@ -26,8 +26,8 @@ Commercial CAD and GIS suites cost thousands of dollars per seat, demand constan
 ## Quick Start
 
 ### End Users
-1. Open `dist/sylvazero.html` in Chrome, Edge, Firefox, or Safari.
-2. Start surveying—no internet required.
+1. Download the latest `sylvazero.html` from [Releases](https://github.com/Kojiro-Nakamura/sylvazero/releases) (or build locally into `dist/sylvazero.html`).
+2. Double-click to open it in Chrome, Edge, Firefox, or Safari—no internet required.
 
 ### Developers
 ```bash
