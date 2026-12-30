@@ -14,6 +14,7 @@ Commercial CAD and GIS suites cost thousands of dollars per seat, demand constan
 - **Native Interoperability:** Convert and inspect industry & national surveying formats directly in the browser:
   - **Global:** `GeoJSON` (RFC 7946), `DXF` (AutoCAD R12 / `AC1009`), `SVG`, `GPX`, `KML`, `CSV` (Excel UTF-8 BOM)
   - **Japan Surveying & Cadastral Standards:** `SIMA (.sim)` (UTF-8 / Shift-JIS), JGD2011 Plane Rectangular CS I–XIX (EPSG:6669–6687); *planned v0.2:* Chiseki Format 2000 & MOJ Map XML (法務省地図XML)
+- **Optional Online & Offline Basemaps:** Zero-dependency SVG tile overlay (5 GSI Japan layers including Pale, Standard, Aerial, Hillshade, Slope + OpenStreetMap) with exact meridian-convergence affine transforms, opacity slider, and offline local image + ESRI world-file (`.pgw/.jgw/.tfw/.wld`) support. Choose `None` for zero network calls.
 - **Instant Bilingual Switch:** One-click `JA / EN` toggle with embedded translation dictionaries.
 
 ## Core Workspaces
@@ -21,7 +22,7 @@ Commercial CAD and GIS suites cost thousands of dollars per seat, demand constan
 1. **`[F1] Survey`** — Compass traverse input with slope reduction, GSI magnetic declination estimation, Bowditch (compass rule) / Transit closure adjustment, tie/branch lines, real-time closure accuracy telemetry (`1/N`), and live SVG CAD viewport.
 2. **`[F2] CAD & Area`** — Formal coordinate-method area table (座標法求積), automatic ear-clipping trilateration (三斜求積) with both horizontal and 3D slope surface area, and longitudinal profile (縦断図) generator with DXF/SVG export.
 3. **`[F3] Exchange`** — Drag-and-drop multi-format viewer & importer (`.sim`, `.geojson`, `.gpx`, `.kml`, `.csv`, `.szproj.json`), simultaneous CRS coordinate table (`Local`, `JGD2011 CS I–XIX`, `UTM`, `WGS84`), and live preview exporters (including Zuno RAPID / Jw_cad safe DXF R12 Local Origin mode).
-4. **`[F4] Print & Plot`** — True-to-scale A4/A3/A1 print layouts with drafting border, graphical scale bar, dual True/Magnetic North arrow, coordinate/area summary box, and customizable title block exportable to SVG / DXF / PDF (via Print).
+4. **`[F4] Print & Plot`** — True-to-scale A4/A3/A1 print layouts with optional basemap overlay & attribution, drafting border, graphical scale bar, dual True/Magnetic North arrow, coordinate/area summary box, and customizable title block exportable to SVG / DXF / PDF (via Print).
 
 ## Quick Start
 
