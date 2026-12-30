@@ -26,8 +26,8 @@ Commercial CAD and GIS suites cost thousands of dollars per seat, demand constan
 ## Quick Start
 
 ### End Users
-1. Download the latest `sylvazero.html` from [Releases](https://github.com/Kojiro-Nakamura/sylvazero/releases) (or build locally into `dist/sylvazero.html`).
-2. Double-click to open it in Chrome, Edge, Firefox, or Safari—no internet required.
+1. **Use Online (Zero Setup):** Open the live app at [https://kojiro-nakamura.github.io/sylvazero/](https://kojiro-nakamura.github.io/sylvazero/).
+2. **Use 100% Offline:** Download `sylvazero.html` from [Releases](https://github.com/Kojiro-Nakamura/sylvazero/releases) (or [direct HTML](https://kojiro-nakamura.github.io/sylvazero/sylvazero.html)) and double-click it in Chrome, Edge, Firefox, or Safari—no internet required.
 
 ### Developers
 ```bash
